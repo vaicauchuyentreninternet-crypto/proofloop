@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="ProofLoop demo. Test a single, scoped preference across two projects before replacing it in a versioned quality contract.">
+<title>ProofLoop | Demonstration</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#f7f4ed;background:#14181d;color-scheme:dark;--muted:#b8c2ca;--edge:#364553;--bright:#f5d89a} *{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,65rem);margin:auto;padding:clamp(2rem,8vw,6rem) 0}header{margin-bottom:2rem}h1{font-size:clamp(3rem,9vw,5.5rem);letter-spacing:-.075em;line-height:.9;margin:.3em 0}h2,h3{margin-top:0}h2{font-size:1.32rem}p,li{line-height:1.58}p{margin:.55rem 0 0;color:var(--muted)}.eyebrow,dt{font:550 .78rem system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--bright)}.lede{max-width:58ch;font-size:1.13rem}.panel{background:#1c242d;border:1px solid var(--edge);border-radius:1rem;padding:clamp(1rem,3vw,1.7rem)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media(max-width:42rem){.grid{grid-template-columns:1fr}}blockquote{font-size:1.05rem;line-height:1.5;border-left:2px solid var(--bright);padding-left:1rem;margin:.9em 0}dl{display:grid;gap:.1rem .8rem;grid-template-columns:minmax(0,1fr) minmax(0,2fr);margin-bottom:0}dt,dd{margin:.35rem 0;overflow-wrap:anywhere}button{padding:.65rem .92rem;background:var(--bright);color:#251b10;border:1px solid transparent;border-radius:.55rem;font:650 .89rem system-ui,sans-serif;cursor:pointer}button[disabled]{opacity:.48;cursor:default}button:focus-visible{outline:2px solid #fff;outline-offset:4px}.actions{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.2rem 0}.actions #reset{background:transparent;color:#fff;border-color:var(--edge)}.status{min-height:1.55rem;margin:.8rem 0;color:var(--bright)}.results{padding-left:1rem}.results strong{color:#fff}.note{font-size:.88rem;max-width:75ch}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#121820;padding:1rem;border-radius:.55rem;color:#e2e8ed;font-size:.81rem;max-height:25rem;overflow:auto}details{margin-top:1rem} summary{cursor:pointer;color:var(--bright)}
+</style>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">Preference testing · 01</div><h1>ProofLoop</h1><p class="lede">Take one correction. Try it on a different project. Keep the useful preference without letting it leak into unrelated work.</p></header>
+<div class="grid">
+<section class="panel" aria-labelledby="feedback-title"><h2 id="feedback-title">01. A correction in Account Settings</h2><blockquote id="quote"></blockquote><dl><dt>Scope</dt><dd>Team Orchid · operational choices</dd><dt>Change</dt><dd>Put the primary action on the main screen.</dd><dt>Keep</dt><dd>Do not change the approved confirmation.</dd></dl></section>
+<section class="panel" aria-labelledby="transfer-title"><h2 id="transfer-title">02. Try another project</h2><p id="holdout"></p><p>The comparison includes a copy edit and a different team. The preference should not apply to either.</p><p id="version"></p></section>
+</div>
+<div class="actions"><button id="propose">1. Propose v2</button><button id="verify" disabled>2. Run transfer checks</button><button id="approve" disabled>3. Approve v2</button><button id="reset">Reset demo</button></div>
+<p class="status" id="status" role="status" aria-live="polite"></p>
+<section class="panel" aria-labelledby="result-title"><h2 id="result-title">Evidence</h2><ul id="results" class="results"></ul><details><summary>Inspect active snapshot</summary><pre id="snapshot"></pre></details></section>
+<p class="note">This is a deterministic fixture, not a live AI evaluation. The correction and proposals were structured by hand. No account, model, or external service is required, and the profile lives only in this page session.</p>
+<noscript>Enable JavaScript to run this demo, or run <code>node demo.mjs</code> from the repository.</noscript>
+</main>
+<script type="module">
+import { propose, validateTransfer, approve } from "./proofloop.mjs";
+import { published, correction, holdout, controls } from "./fixtures.mjs";
+const get = id => document.getElementById(id);
+const buttons = ["propose","verify","approve"].map(get);
+let active = published, candidate, report;
+get("quote").textContent = correction.evidence;
+get("holdout").textContent = holdout.task.request;
+const showActive = () => {
+  get("version").textContent = "Active · v" + active.version + " · " + active.contracts.length + " scoped contracts";
+  get("snapshot").textContent = JSON.stringify(active, null, 2);
+};
+const note = message => { get("status").textContent = message; showActive(); };
+const rows = entries => get("results").replaceChildren(...entries.map(([label,value]) => {
+  const li = document.createElement("li");
+  const strong = document.createElement("strong");
+  strong.textContent = label + ": ";
+  li.append(strong, value);
+  return li;
+}));
+const reset = () => {
+  active = published; candidate = undefined; report = undefined;
+  buttons.forEach((button,index) => { button.disabled = index !== 0; });
+  rows([["Status","No transfer check has run. Version 1 stays active."]]);
+  note("Start by preparing the replacement candidate.");
+};
+get("propose").addEventListener("click", () => {
+  candidate = propose(active, correction);
+  buttons[0].disabled = true; buttons[1].disabled = false;
+  rows([["Candidate","One scoped contract replaces the corresponding v1 entry; another scope is unchanged."]]);
+  note("Candidate v2 prepared; v1 is still active.");
+});
+get("verify").addEventListener("click", () => {
+  report = validateTransfer(candidate, holdout, controls);
+  buttons[1].disabled = true; buttons[2].disabled = !report.pass;
+  rows([
+    ["Delivery Scheduler, old proposal", report.baseline],
+    ["Delivery Scheduler, revised proposal", report.revised + " · primary action visible, confirmation unchanged"],
+    ["Minor copy edit", report.exclusions[0].replaceAll("_"," ")],
+    ["Different team", report.exclusions[1].replaceAll("_"," ")]
+  ]);
+  note(report.pass ? "Fixture checks passed. Approve to activate v2." : "The candidate did not pass. Keep v1.");
+});
+get("approve").addEventListener("click", () => {
+  active = approve(active, candidate, holdout, controls);
+  buttons[2].disabled = true;
+  note("Version 2 is active. No rule was appended to the approved scope.");
+});
+get("reset").addEventListener("click", reset);
+reset();
+</script>
+</body>
+</html>
